@@ -12,6 +12,7 @@ import {gameJson, setupBoards, refreshBoards} from './hiscores.js';
 import {syncUpdates} from './updates.js';
 import {cancelRestart} from './restart.js';
 import {watchRealmTickChannel} from './realm-tick.js';
+import {startRealmLichAlerts} from './realm-liches.js';
 
 process.umask(0o077);
 const {DISCORD_APPLICATION_ID: applicationId, DISCORD_GUILD_ID: guildId, DISCORD_BOT_TOKEN_FILE: tokenFile, DATABASE_PATH: databasePath} = process.env;
@@ -56,6 +57,7 @@ const context = {store, guildId, announceRoleId,
 let enabled = false;
 let react;
 let boards;
+let realmLichAlerts;
 const alerts = process.env.SERVER_ALERT_CHANNEL_ID ? serverAlerts({rest: client.rest, guildId,
   channelId: process.env.SERVER_ALERT_CHANNEL_ID, healthUrl: gameStatusUrl,
   incidentUrl: `${gameOrigin}/internal/discord/critical-incident`, token: linkToken,
@@ -94,6 +96,9 @@ try {
   if (bugs) await validateBugChannels(client, guildId);
   if (alerts) await alerts.start(client);
   boards = await setupBoards(client.rest, {guildId, categoryId: process.env.HISCORES_CATEGORY_ID, botId: client.user.id, site});
+  realmLichAlerts = await startRealmLichAlerts({rest: client.rest, guildId, statePath: `${databasePath}.liches.json`, log,
+    readRealms: () => gameJson(`${gameOrigin}/internal/discord/realm-liches`, {body: {}, token: linkToken})});
+  context.subscribeToLiches = realmLichAlerts.subscribe;
   await client.rest.put(Routes.applicationGuildCommands(client.user.id, guildId), {
     body: COMMANDS,
   });
@@ -111,6 +116,12 @@ const alertTimer = alerts ? setInterval(monitorServer, 10000) : null;
 if (alerts) void monitorServer();
 else log('server_monitor_disabled', {reason: 'SERVER_ALERT_CHANNEL_ID is not set'});
 log('ready', {botId: client.user.id, guildId, reactionChannelIds: reactions.channelIds, reactionEmojiId: reactions.emojiId});
+async function monitorRealmLiches() {
+  try { await realmLichAlerts.poll(); }
+  catch (err) { error('realm_liches_poll_failed', err); }
+}
+const lichTimer = setInterval(monitorRealmLiches, 30000);
+void monitorRealmLiches();
 let refreshing = false;
 async function updateHiscores() {
   if (refreshing) return;
@@ -142,7 +153,7 @@ const stopRealmTick = process.env.REALM_TICK_CHANNEL_ID ? watchRealmTickChannel(
 const heartbeat = setInterval(() => log('heartbeat', {guildId, gatewayStatus: client.ws.status}), 60000);
 function stop(signal) {
   stopRealmTick?.();
-  log('stopping', {signal}); clearInterval(heartbeat); clearInterval(hiscoreTimer); clearInterval(updateTimer); clearInterval(bugTimer); clearInterval(alertTimer); client.destroy(); store.close();
+  log('stopping', {signal}); clearInterval(heartbeat); clearInterval(hiscoreTimer); clearInterval(updateTimer); clearInterval(bugTimer); clearInterval(alertTimer); clearInterval(lichTimer); client.destroy(); store.close();
 }
 process.once('SIGTERM', () => stop('SIGTERM'));
 process.once('SIGINT', () => stop('SIGINT'));

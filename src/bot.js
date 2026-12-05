@@ -32,7 +32,7 @@ export async function replyInteractionError(interaction) {
   else if (!interaction.replied) await interaction.reply({...payload, flags: 64});
 }
 
-export async function handleInteraction(interaction, {store, guildId, gameStatus, linkGame, linkStatus, unlinkGame, kickGame, recoverGame, goldGame, realmCloseGame, closeRealmGame, announceRoleId, announceGame, cancelRestartGame}) {
+export async function handleInteraction(interaction, {store, guildId, gameStatus, linkGame, linkStatus, unlinkGame, kickGame, recoverGame, goldGame, realmCloseGame, closeRealmGame, subscribeToLiches, announceRoleId, announceGame, cancelRestartGame}) {
   if (interaction.guildId !== guildId) {
     await interaction.reply({content: 'This bot is configured for the Open RotMG server only.', flags: 64});
     return;
@@ -153,6 +153,11 @@ export async function handleInteraction(interaction, {store, guildId, gameStatus
         return;
       }
       await interaction.followUp({content: `<@${userId}> used a Realm Close token! Oryx is closing their Realm. 🏰`, flags: 0, allowedMentions: {parse: []}});
+    } else if (interaction.commandName === 'give-ping-for-liches') {
+      if (!subscribeToLiches) throw new Error('Realm Lich alerts are not configured');
+      await interaction.deferReply({flags: 64});
+      const added = await subscribeToLiches(userId);
+      await interaction.editReply({content: added ? 'You now have the pingforliches role.' : 'You already have the pingforliches role.'});
     } else if (interaction.commandName === 'announce') {
       if (!interaction.member?.roles?.cache?.has(announceRoleId)) {
         await interaction.reply({content: 'Announcing requires the Moderator role.', flags: 64});
