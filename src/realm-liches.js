@@ -66,5 +66,5 @@ export async function startRealmLichAlerts({rest, guildId, statePath, readRealms
     await rest.put(Routes.guildMemberRole(guildId, userId, roleId));
     return true;
   }
-  return {poll, subscribe};
+  return {channelId, poll, subscribe};
 }
