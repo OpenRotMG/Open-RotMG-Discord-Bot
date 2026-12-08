@@ -20,15 +20,19 @@ export async function startBigDeathAlerts({rest, guildId, channelId, statePath, 
       || !state.characters.every(Number.isSafeInteger)) throw new Error(`Invalid big-death alert state: ${statePath}`);
     characters = state.characters;
   } catch (err) { if (err.code !== 'ENOENT') throw err; }
-  const emojis = await rest.get(Routes.guildEmojis(guildId));
-  const graves = new Map(graveNames.map(name => {
-    const matches = emojis.filter(emoji => emoji.name === name);
-    const [emoji] = matches;
-    if (matches.length !== 1 || typeof emoji.id !== 'string' || !/^\d{17,20}$/.test(emoji.id) || emoji.available === false) {
-      throw new Error(`Guild ${guildId} must have exactly one available ${name} emoji for big-death announcements`);
-    }
-    return [name, `<${emoji.animated ? 'a' : ''}:${name}:${emoji.id}>`];
-  }));
+  // Emojis can be re-uploaded with new IDs while the bot runs; a stale ID posts as plain text.
+  async function resolveGraves() {
+    const emojis = await rest.get(Routes.guildEmojis(guildId));
+    return new Map(graveNames.map(name => {
+      const matches = emojis.filter(emoji => emoji.name === name);
+      const [emoji] = matches;
+      if (matches.length !== 1 || typeof emoji.id !== 'string' || !/^\d{17,20}$/.test(emoji.id) || emoji.available === false) {
+        throw new Error(`Guild ${guildId} must have exactly one available ${name} emoji for big-death announcements`);
+      }
+      return [name, `<${emoji.animated ? 'a' : ''}:${name}:${emoji.id}>`];
+    }));
+  }
+  await resolveGraves();
   log('big_death_emojis_ready', {guildId, channelId});
 
   let busy = false;
@@ -64,7 +68,7 @@ export async function startBigDeathAlerts({rest, guildId, channelId, statePath, 
           continue;
         }
         const content = `**${escapeMarkdown(name)}** the ${escapeMarkdown(className)} has died to ${escapeMarkdown(killer)}! `
-          + `Lost ${hpLost} HP in their last second alive. ${maxed}/8, ${fame} fame. ${graves.get(graveName(death))}`;
+          + `Lost ${hpLost} HP in their last second alive. ${maxed}/8, ${fame} fame. ${(await resolveGraves()).get(graveName(death))}`;
         // Discord cannot confirm an ambiguous send after its nonce expires.
         save(seen);
         const fields = {character, name, fame};
