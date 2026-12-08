@@ -139,3 +139,14 @@ test('big-death startup rejects a missing required guild emoji', async t => {
   f.emojis.pop();
   await assert.rejects(startBigDeathAlerts(f.config), /exactly one available grave_8of8 emoji/);
 });
+
+test('big-death announcements use grave emojis re-uploaded after startup', async t => {
+  const f = fixture(t);
+  const alerts = await startBigDeathAlerts(f.config);
+  await alerts.poll();
+  // Live Dec 7: the graves were re-uploaded with new IDs and a cached ID posted as plain text.
+  f.emojis.find(emoji => emoji.name === 'grave_6of8').id = '1579584927509385336';
+  f.feed = {deaths: [death]};
+  await alerts.poll();
+  assert.match(f.posts[0].content, /<:grave_6of8:1579584927509385336>$/);
+});
