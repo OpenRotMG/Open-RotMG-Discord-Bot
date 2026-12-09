@@ -50,7 +50,7 @@ export async function startBigDeathAlerts({rest, guildId, channelId, statePath, 
       if (!Array.isArray(feed?.deaths) || feed.deaths.length > 100 || feed.deaths.some(death =>
         !death || !integerFields.every(field => Number.isSafeInteger(death[field]))
         || !textFields.every(field => typeof death[field] === 'string')
-        || death.maxed < 0 || death.maxed > 8)) throw new Error('Malformed death feed response');
+        || death.maxed < 0 || death.maxed > 8 || !['boolean', 'undefined'].includes(typeof death.cheater))) throw new Error('Malformed death feed response');
       const {deaths} = feed;
       if (characters === null) {
         save(new Set(deaths.map(death => death.character)));
@@ -67,11 +67,13 @@ export async function startBigDeathAlerts({rest, guildId, channelId, statePath, 
           skipped++;
           continue;
         }
-        const content = `**${escapeMarkdown(name)}** the ${escapeMarkdown(className)} has died to ${escapeMarkdown(killer)}! `
+        const fields = {character, name, fame};
+        // Version-skew bridge until the server sending `cheater` deploys; then require the field like the others.
+        if (death.cheater === undefined) error('big_death_cheater_flag_missing', new Error('Death feed omitted cheater'), fields);
+        const content = `${death.cheater ? '🤡 ' : ''}**${escapeMarkdown(name)}** the ${escapeMarkdown(className)} has died to ${escapeMarkdown(killer)}! `
           + `Lost ${hpLost} HP in their last second alive. ${maxed}/8, ${fame} fame. ${(await resolveGraves()).get(graveName(death))}`;
         // Discord cannot confirm an ambiguous send after its nonce expires.
         save(seen);
-        const fields = {character, name, fame};
         try {
           const message = await rest.post(Routes.channelMessages(channelId), {body: {
             content, allowed_mentions: {parse: []}, nonce: `death:${character}`, enforce_nonce: true,

@@ -9,7 +9,7 @@ import {startBigDeathAlerts} from '../src/big-deaths.js';
 const guildId = '1558662335076376578';
 const channelId = '1558662335076376579';
 const death = {character: 1, account: 2, name: 'Dezenuts', class: 'Wizard', level: 20,
-  maxed: 6, fame: 2710, killed_by: 'Medusa', hp_lost_last_second: 628, died_at: 1781000000};
+  maxed: 6, fame: 2710, killed_by: 'Medusa', hp_lost_last_second: 628, died_at: 1781000000, cheater: false};
 
 function fixture(t) {
   const dir = mkdtempSync(join(tmpdir(), 'big-deaths-'));
@@ -123,8 +123,8 @@ test('big-death polls reject malformed feeds without saving the baseline', async
   const f = fixture(t);
   const alerts = await startBigDeathAlerts(f.config);
   const invalid = [null, {}, {deaths: {}}, {deaths: [null]}, {deaths: Array(101).fill(death)},
-    ...Object.keys(death).map(field => ({deaths: [{...death, [field]: undefined}]})),
-    ...[{character: 1.5}, {name: 12}, {maxed: -1}, {maxed: 9}, {fame: '400'}, {died_at: Infinity}]
+    ...Object.keys(death).filter(field => field !== 'cheater').map(field => ({deaths: [{...death, [field]: undefined}]})),
+    ...[{cheater: 'yes'}, {character: 1.5}, {name: 12}, {maxed: -1}, {maxed: 9}, {fame: '400'}, {died_at: Infinity}]
       .map(fields => ({deaths: [{...death, ...fields}]}))];
   for (const feed of invalid) {
     f.feed = feed;
@@ -149,4 +149,17 @@ test('big-death announcements use grave emojis re-uploaded after startup', async
   f.feed = {deaths: [death]};
   await alerts.poll();
   assert.match(f.posts[0].content, /<:grave_6of8:1579584927509385336>$/);
+});
+
+test('big-death announcements clown marked cheaters and post unflagged feeds without a clown', async t => {
+  const f = fixture(t);
+  const alerts = await startBigDeathAlerts(f.config);
+  await alerts.poll();
+  const {cheater, ...unflagged} = death;
+  f.feed = {deaths: [{...death, cheater: true}, {...unflagged, character: 2}]};
+  await alerts.poll();
+  assert.match(f.posts[0].content, /^🤡 \*\*Dezenuts\*\* .* <:grave_6of8:\d+>$/);
+  assert.match(f.posts[1].content, /^\*\*Dezenuts\*\*/);
+  assert.deepEqual(f.errors.map(([event, , fields]) => [event, fields]),
+    [['big_death_cheater_flag_missing', {character: 2, name: 'Dezenuts', fame: 2710}]]);
 });
