@@ -18,7 +18,7 @@ function fixture(t) {
   const names = ['grave_lv1', 'grave_lv2', 'grave_lv20', 'grave_1of8', 'grave_2of8', 'grave_3of8',
     'grave_4of8', 'grave_5of8', 'grave_6of8', 'grave_7of8', 'grave_8of8'];
   const emojis = names.map((name, i) => ({name, id: String(1558662335076376580n + BigInt(i)), available: true}));
-  const posts = [], logs = [], errors = [];
+  const posts = [], reactions = [], logs = [], errors = [];
   const f = {feed: {deaths: []}};
   const config = {guildId, channelId, statePath, readDeaths: async () => f.feed,
     log: (...args) => logs.push(args), error: (...args) => errors.push(args), rest: {
@@ -31,8 +31,9 @@ function fixture(t) {
         posts.push(body);
         return {id: String(posts.length)};
       },
+      put: async route => { reactions.push(route); },
     }};
-  return Object.assign(f, {config, emojis, posts, logs, errors,
+  return Object.assign(f, {config, emojis, posts, reactions, logs, errors,
     seen: () => JSON.parse(readFileSync(statePath, 'utf8')).characters});
 }
 
@@ -123,7 +124,7 @@ test('big-death polls reject malformed feeds without saving the baseline', async
   const f = fixture(t);
   const alerts = await startBigDeathAlerts(f.config);
   const invalid = [null, {}, {deaths: {}}, {deaths: [null]}, {deaths: Array(101).fill(death)},
-    ...Object.keys(death).filter(field => field !== 'cheater').map(field => ({deaths: [{...death, [field]: undefined}]})),
+    ...Object.keys(death).map(field => ({deaths: [{...death, [field]: undefined}]})),
     ...[{cheater: 'yes'}, {character: 1.5}, {name: 12}, {maxed: -1}, {maxed: 9}, {fame: '400'}, {died_at: Infinity}]
       .map(fields => ({deaths: [{...death, ...fields}]}))];
   for (const feed of invalid) {
@@ -151,15 +152,14 @@ test('big-death announcements use grave emojis re-uploaded after startup', async
   assert.match(f.posts[0].content, /<:grave_6of8:1579584927509385336>$/);
 });
 
-test('big-death announcements clown marked cheaters and post unflagged feeds without a clown', async t => {
+test('big-death announcements react with a clown to marked cheaters only', async t => {
   const f = fixture(t);
   const alerts = await startBigDeathAlerts(f.config);
   await alerts.poll();
-  const {cheater, ...unflagged} = death;
-  f.feed = {deaths: [{...death, cheater: true}, {...unflagged, character: 2}]};
+  f.feed = {deaths: [{...death, cheater: true}, {...death, character: 2}]};
   await alerts.poll();
-  assert.match(f.posts[0].content, /^🤡 \*\*Dezenuts\*\* .* <:grave_6of8:\d+>$/);
+  assert.match(f.posts[0].content, /^\*\*Dezenuts\*\* .* <:grave_6of8:\d+>$/);
   assert.match(f.posts[1].content, /^\*\*Dezenuts\*\*/);
-  assert.deepEqual(f.errors.map(([event, , fields]) => [event, fields]),
-    [['big_death_cheater_flag_missing', {character: 2, name: 'Dezenuts', fame: 2710}]]);
+  assert.deepEqual(f.reactions, [Routes.channelMessageOwnReaction(channelId, '1', encodeURIComponent('🤡'))]);
+  assert.deepEqual(f.errors, []);
 });

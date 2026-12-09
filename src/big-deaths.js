@@ -50,7 +50,7 @@ export async function startBigDeathAlerts({rest, guildId, channelId, statePath, 
       if (!Array.isArray(feed?.deaths) || feed.deaths.length > 100 || feed.deaths.some(death =>
         !death || !integerFields.every(field => Number.isSafeInteger(death[field]))
         || !textFields.every(field => typeof death[field] === 'string')
-        || death.maxed < 0 || death.maxed > 8 || !['boolean', 'undefined'].includes(typeof death.cheater))) throw new Error('Malformed death feed response');
+        || death.maxed < 0 || death.maxed > 8 || typeof death.cheater !== 'boolean')) throw new Error('Malformed death feed response');
       const {deaths} = feed;
       if (characters === null) {
         save(new Set(deaths.map(death => death.character)));
@@ -68,9 +68,7 @@ export async function startBigDeathAlerts({rest, guildId, channelId, statePath, 
           continue;
         }
         const fields = {character, name, fame};
-        // Version-skew bridge until the server sending `cheater` deploys; then require the field like the others.
-        if (death.cheater === undefined) error('big_death_cheater_flag_missing', new Error('Death feed omitted cheater'), fields);
-        const content = `${death.cheater ? '🤡 ' : ''}**${escapeMarkdown(name)}** the ${escapeMarkdown(className)} has died to ${escapeMarkdown(killer)}! `
+        const content = `**${escapeMarkdown(name)}** the ${escapeMarkdown(className)} has died to ${escapeMarkdown(killer)}! `
           + `Lost ${hpLost} HP in their last second alive. ${maxed}/8, ${fame} fame. ${(await resolveGraves()).get(graveName(death))}`;
         // Discord cannot confirm an ambiguous send after its nonce expires.
         save(seen);
@@ -79,6 +77,11 @@ export async function startBigDeathAlerts({rest, guildId, channelId, statePath, 
             content, allowed_mentions: {parse: []}, nonce: `death:${character}`, enforce_nonce: true,
           }});
           log('big_death_announced', {...fields, messageId: message.id});
+          if (death.cheater) {
+            try {
+              await rest.put(Routes.channelMessageOwnReaction(channelId, message.id, encodeURIComponent('🤡')));
+            } catch (err) { error('big_death_clown_failed', err, {...fields, messageId: message.id}); }
+          }
         } catch (err) { error('big_death_announce_failed', err, fields); }
       }
       if (skipped) {
