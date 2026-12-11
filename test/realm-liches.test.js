@@ -19,11 +19,10 @@ function fixture(t) {
   const dir = mkdtempSync(join(tmpdir(), 'realm-liches-'));
   t.after(() => rmSync(dir, {recursive: true, force: true}));
   const statePath = join(dir, 'levels.sqlite.liches.json');
-  const config = {guildId, statePath, log: () => {}, readRealms: async () => ({epoch, realms: []})};
+  const config = {guildId, channelId, statePath, log: () => {}, readRealms: async () => ({epoch, realms: []})};
   const roles = [], posts = [];
   config.rest = {
     get: async route => {
-      if (route === Routes.guild(guildId)) return {system_channel_id: channelId};
       assert.equal(route, Routes.guildRoles(guildId));
       return roles;
     },
@@ -74,13 +73,10 @@ test('Realm Lich announcements use only the role mention and persist once per wo
   assert.deepEqual(JSON.parse(readFileSync(config.statePath, 'utf8')), {epoch: data.epoch, worlds: [-3]});
 });
 
-test('Realm Lich startup refuses an unset system channel', async t => {
+test('Realm Lich startup refuses an invalid channel', async t => {
   const {config} = fixture(t);
-  config.rest.get = async route => {
-    assert.equal(route, Routes.guild(guildId));
-    return {system_channel_id: null};
-  };
-  await assert.rejects(startRealmLichAlerts(config), /has no system channel/);
+  config.channelId = undefined;
+  await assert.rejects(startRealmLichAlerts(config), /Invalid Realm Lich alert channel/);
 });
 
 test('/give-ping-for-liches privately assigns the role once and surfaces failures', async t => {

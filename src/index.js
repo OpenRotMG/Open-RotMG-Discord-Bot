@@ -12,7 +12,7 @@ import {gameJson, setupBoards, refreshBoards} from './hiscores.js';
 import {syncUpdates} from './updates.js';
 import {cancelRestart} from './restart.js';
 import {watchRealmTickChannel} from './realm-tick.js';
-import {startRealmLichAlerts} from './realm-liches.js';
+import {REALM_LICH_CHANNEL_ID, startRealmLichAlerts} from './realm-liches.js';
 import {startBigDeathAlerts} from './big-deaths.js';
 
 process.umask(0o077);
@@ -98,10 +98,13 @@ try {
   if (bugs) await validateBugChannels(client, guildId);
   if (alerts) await alerts.start(client);
   boards = await setupBoards(client.rest, {guildId, categoryId: process.env.HISCORES_CATEGORY_ID, botId: client.user.id, site});
-  realmLichAlerts = await startRealmLichAlerts({rest: client.rest, guildId, statePath: `${databasePath}.liches.json`, log,
+  realmLichAlerts = await startRealmLichAlerts({rest: client.rest, guildId, channelId: REALM_LICH_CHANNEL_ID,
+    statePath: `${databasePath}.liches.json`, log,
     readRealms: () => gameJson(`${gameOrigin}/internal/discord/realm-liches`, {body: {}, token: linkToken})});
   context.subscribeToLiches = realmLichAlerts.subscribe;
-  bigDeathAlerts = await startBigDeathAlerts({rest: client.rest, guildId, channelId: realmLichAlerts.channelId,
+  const {system_channel_id: generalChannelId} = await client.rest.get(Routes.guild(guildId));
+  if (!/^\d{17,20}$/.test(generalChannelId ?? '')) throw new Error(`Guild ${guildId} has no system channel for big-death alerts`);
+  bigDeathAlerts = await startBigDeathAlerts({rest: client.rest, guildId, channelId: generalChannelId,
     statePath: `${databasePath}.deaths.json`, log, error,
     readDeaths: () => gameJson(`${gameOrigin}/internal/discord/deaths`, {body: {}, token: linkToken})});
   await client.rest.put(Routes.applicationGuildCommands(client.user.id, guildId), {
