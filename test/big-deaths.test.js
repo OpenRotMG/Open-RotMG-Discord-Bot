@@ -57,11 +57,14 @@ test('big-death announcements format grave emojis, filter at 400 fame, and persi
   f.feed = {deaths};
   await Promise.all([alerts.poll(), alerts.poll()]);
   assert.deepEqual(f.posts.map(post => post.content), [
-    '**Dezenuts** the Wizard has died to Medusa! Lost 628 HP in their last second alive. 6/8, 2710 fame. <:grave_6of8:1558662335076376588>',
-    '**Alice** the Rogue has died to Medusa! Lost 628 HP in their last second alive. 0/8, 400 fame. <:grave_lv20:1558662335076376582>',
-    '**Dezenuts** the Wizard has died to Medusa! Lost 628 HP in their last second alive. 0/8, 2710 fame. <:grave_lv1:1558662335076376580>',
-    '**Dezenuts** the Wizard has died to Medusa! Lost 628 HP in their last second alive. 0/8, 2710 fame. <:grave_lv2:1558662335076376581>',
+    '**Dezenuts** the Wizard has died to Medusa! Lost 628 HP in their last second alive. 6/8, 2710 fame.',
+    '**Alice** the Rogue has died to Medusa! Lost 628 HP in their last second alive. 0/8, 400 fame.',
+    '**Dezenuts** the Wizard has died to Medusa! Lost 628 HP in their last second alive. 0/8, 2710 fame.',
+    '**Dezenuts** the Wizard has died to Medusa! Lost 628 HP in their last second alive. 0/8, 2710 fame.',
   ]);
+  const react = (id, grave) => Routes.channelMessageOwnReaction(channelId, id, encodeURIComponent(grave));
+  assert.deepEqual(f.reactions, [react('1', 'grave_6of8:1558662335076376588'), react('2', 'grave_lv20:1558662335076376582'),
+    react('3', 'grave_lv1:1558662335076376580'), react('4', 'grave_lv2:1558662335076376581')]);
   for (const post of f.posts) {
     assert.deepEqual(post.allowed_mentions, {parse: []});
     assert.equal(post.enforce_nonce, true);
@@ -149,17 +152,18 @@ test('big-death announcements use grave emojis re-uploaded after startup', async
   f.emojis.find(emoji => emoji.name === 'grave_6of8').id = '1579584927509385336';
   f.feed = {deaths: [death]};
   await alerts.poll();
-  assert.match(f.posts[0].content, /<:grave_6of8:1579584927509385336>$/);
+  assert.deepEqual(f.reactions, [Routes.channelMessageOwnReaction(channelId, '1', encodeURIComponent('grave_6of8:1579584927509385336'))]);
 });
 
-test('big-death announcements react with a clown to marked cheaters only', async t => {
+test('big-death announcements skip marked cheaters entirely', async t => {
   const f = fixture(t);
   const alerts = await startBigDeathAlerts(f.config);
   await alerts.poll();
   f.feed = {deaths: [{...death, cheater: true}, {...death, character: 2}]};
   await alerts.poll();
-  assert.match(f.posts[0].content, /^\*\*Dezenuts\*\* .* <:grave_6of8:\d+>$/);
-  assert.match(f.posts[1].content, /^\*\*Dezenuts\*\*/);
-  assert.deepEqual(f.reactions, [Routes.channelMessageOwnReaction(channelId, '1', encodeURIComponent('🤡'))]);
+  assert.deepEqual(f.posts.map(post => post.nonce), ['death:2']);
+  assert.deepEqual(f.seen(), [1, 2]);
+  assert.deepEqual(f.logs.filter(([event]) => event === 'big_death_skipped_cheater'),
+    [['big_death_skipped_cheater', {character: 1, name: 'Dezenuts', fame: 2710}]]);
   assert.deepEqual(f.errors, []);
 });

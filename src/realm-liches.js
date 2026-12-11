@@ -6,7 +6,9 @@ const roleName = 'pingforliches';
 const isId = id => typeof id === 'string' && /^\d{17,20}$/.test(id);
 const isEpoch = epoch => typeof epoch === 'string' && /^[a-f0-9]{32}$/.test(epoch);
 
-export async function startRealmLichAlerts({rest, guildId, statePath, readRealms, log}) {
+export const REALM_LICH_CHANNEL_ID = '1581037322839920791';
+
+export async function startRealmLichAlerts({rest, guildId, channelId, statePath, readRealms, log}) {
   let state = null;
   try {
     state = JSON.parse(readFileSync(statePath, 'utf8'));
@@ -14,8 +16,7 @@ export async function startRealmLichAlerts({rest, guildId, statePath, readRealms
       throw new Error(`Invalid Realm Lich alert state: ${statePath}`);
     }
   } catch (error) { if (error.code !== 'ENOENT') throw error; }
-  const {system_channel_id: channelId} = await rest.get(Routes.guild(guildId));
-  if (!isId(channelId)) throw new Error(`Guild ${guildId} has no system channel for Realm Lich alerts`);
+  if (!isId(channelId)) throw new Error(`Invalid Realm Lich alert channel ${channelId}`);
   const rolesRoute = Routes.guildRoles(guildId);
   const matches = (await rest.get(rolesRoute)).filter(role => role.name === roleName);
   if (matches.length > 1) throw new Error(`Guild ${guildId} has multiple ${roleName} roles`);
@@ -66,5 +67,5 @@ export async function startRealmLichAlerts({rest, guildId, statePath, readRealms
     await rest.put(Routes.guildMemberRole(guildId, userId, roleId));
     return true;
   }
-  return {channelId, poll, subscribe};
+  return {poll, subscribe};
 }
