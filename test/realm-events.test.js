@@ -29,8 +29,12 @@ test('Realm event announcements post without pings once per event and epoch', as
     {id: 7, world: 1, realm: 'Ogre', event: 'Skull Shrine'}];
   let data = {epoch, events};
   config.readEvents = async () => data;
+  const logged = [];
+  config.log = (event, fields) => logged.push({event, ...fields});
   const alerts = startRealmEventAlerts(config);
   await Promise.all([alerts.poll(), alerts.poll()]);
+  assert.deepEqual(logged.map(entry => [entry.event, entry.name]), [
+    ['realm_event_announced', 'Grand Sphinx'], ['realm_event_announced', 'Skull Shrine']]);
   assert.deepEqual(posts.map(post => post.content), [
     '**Grand Sphinx** has appeared in the Djinn realm!',
     '**Skull Shrine** has appeared in the Ogre realm!',

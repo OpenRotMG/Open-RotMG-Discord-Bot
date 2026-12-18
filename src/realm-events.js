@@ -44,7 +44,8 @@ export function startRealmEventAlerts({rest, channelId, statePath, readEvents, l
         }});
         state.events.push(key);
         dirty = true;
-        log('realm_event_announced', {epoch, world, id, realm, event, channelId, messageId: message.id});
+        // index.js log() spreads fields after its own `event` key, so the name needs another key.
+        log('realm_event_announced', {epoch, world, id, realm, name: event, channelId, messageId: message.id});
         save();
       }
     } finally { busy = false; }
