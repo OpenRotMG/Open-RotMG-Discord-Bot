@@ -14,6 +14,7 @@ import {cancelRestart} from './restart.js';
 import {watchRealmTickChannel} from './realm-tick.js';
 import {REALM_LICH_CHANNEL_ID, startRealmLichAlerts} from './realm-liches.js';
 import {startBigDeathAlerts} from './big-deaths.js';
+import {startRealmEventAlerts} from './realm-events.js';
 
 process.umask(0o077);
 const {DISCORD_APPLICATION_ID: applicationId, DISCORD_GUILD_ID: guildId, DISCORD_BOT_TOKEN_FILE: tokenFile, DATABASE_PATH: databasePath} = process.env;
@@ -58,7 +59,7 @@ const context = {store, guildId, announceRoleId,
 let enabled = false;
 let react;
 let boards;
-let realmLichAlerts;
+let realmLichAlerts, realmEventAlerts;
 let bigDeathAlerts;
 const alerts = process.env.SERVER_ALERT_CHANNEL_ID ? serverAlerts({rest: client.rest, guildId,
   channelId: process.env.SERVER_ALERT_CHANNEL_ID, healthUrl: gameStatusUrl,
@@ -102,6 +103,9 @@ try {
     statePath: `${databasePath}.liches.json`, log,
     readRealms: () => gameJson(`${gameOrigin}/internal/discord/realm-liches`, {body: {}, token: linkToken})});
   context.subscribeToLiches = realmLichAlerts.subscribe;
+  realmEventAlerts = startRealmEventAlerts({rest: client.rest, channelId: REALM_LICH_CHANNEL_ID,
+    statePath: `${databasePath}.events.json`, log,
+    readEvents: () => gameJson(`${gameOrigin}/internal/discord/realm-events`, {body: {}, token: linkToken})});
   const {system_channel_id: generalChannelId} = await client.rest.get(Routes.guild(guildId));
   if (!/^\d{17,20}$/.test(generalChannelId ?? '')) throw new Error(`Guild ${guildId} has no system channel for big-death alerts`);
   bigDeathAlerts = await startBigDeathAlerts({rest: client.rest, guildId, channelId: generalChannelId,
@@ -130,6 +134,12 @@ async function monitorRealmLiches() {
 }
 const lichTimer = setInterval(monitorRealmLiches, 30000);
 void monitorRealmLiches();
+async function monitorRealmEvents() {
+  try { await realmEventAlerts.poll(); }
+  catch (err) { error('realm_events_poll_failed', err); }
+}
+const eventTimer = setInterval(monitorRealmEvents, 30000);
+void monitorRealmEvents();
 async function monitorBigDeaths() {
   try { await bigDeathAlerts.poll(); }
   catch (err) { error('big_death_poll_failed', err); }
@@ -167,7 +177,7 @@ const stopRealmTick = process.env.REALM_TICK_CHANNEL_ID ? watchRealmTickChannel(
 const heartbeat = setInterval(() => log('heartbeat', {guildId, gatewayStatus: client.ws.status}), 60000);
 function stop(signal) {
   stopRealmTick?.();
-  log('stopping', {signal}); clearInterval(deathTimer); clearInterval(heartbeat); clearInterval(hiscoreTimer); clearInterval(updateTimer); clearInterval(bugTimer); clearInterval(alertTimer); clearInterval(lichTimer); client.destroy(); store.close();
+  log('stopping', {signal}); clearInterval(deathTimer); clearInterval(heartbeat); clearInterval(hiscoreTimer); clearInterval(updateTimer); clearInterval(bugTimer); clearInterval(alertTimer); clearInterval(lichTimer); clearInterval(eventTimer); client.destroy(); store.close();
 }
 process.once('SIGTERM', () => stop('SIGTERM'));
 process.once('SIGINT', () => stop('SIGINT'));
