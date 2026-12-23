@@ -129,8 +129,14 @@ async function monitorBackups() {
   catch (err) { error('backup_check_failed', err); }
 }
 const backupTimer = alerts ? setInterval(monitorBackups, 600000) : null;
+async function monitorDeploys() {
+  try { await alerts.checkDeploys(); }
+  catch (err) { error('deploy_check_failed', err); }
+}
+// Four unauthenticated requests per check; GitHub allows 60 an hour.
+const deployTimer = alerts ? setInterval(monitorDeploys, 600000) : null;
 const alertTimer = alerts ? setInterval(monitorServer, 10000) : null;
-if (alerts) { void monitorServer(); void monitorBackups(); }
+if (alerts) { void monitorServer(); void monitorBackups(); void monitorDeploys(); }
 else log('server_monitor_disabled', {reason: 'SERVER_ALERT_CHANNEL_ID is not set'});
 log('ready', {botId: client.user.id, guildId, reactionChannelIds: reactions.channelIds, reactionEmojiId: reactions.emojiId});
 async function monitorRealmLiches() {
@@ -182,7 +188,7 @@ const stopRealmTick = process.env.REALM_TICK_CHANNEL_ID ? watchRealmTickChannel(
 const heartbeat = setInterval(() => log('heartbeat', {guildId, gatewayStatus: client.ws.status}), 60000);
 function stop(signal) {
   stopRealmTick?.();
-  log('stopping', {signal}); clearInterval(deathTimer); clearInterval(heartbeat); clearInterval(hiscoreTimer); clearInterval(updateTimer); clearInterval(bugTimer); clearInterval(alertTimer); clearInterval(backupTimer); clearInterval(lichTimer); clearInterval(eventTimer); client.destroy(); store.close();
+  log('stopping', {signal}); clearInterval(deathTimer); clearInterval(heartbeat); clearInterval(hiscoreTimer); clearInterval(updateTimer); clearInterval(bugTimer); clearInterval(alertTimer); clearInterval(backupTimer); clearInterval(deployTimer); clearInterval(lichTimer); clearInterval(eventTimer); client.destroy(); store.close();
 }
 process.once('SIGTERM', () => stop('SIGTERM'));
 process.once('SIGINT', () => stop('SIGINT'));

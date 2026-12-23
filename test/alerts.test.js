@@ -73,3 +73,25 @@ test('warns when a backup fails or is late, not while one runs or after a reboot
   progress = 'LoadState=not-found';
   await assert.rejects(alerts.checkBackups(), /Unexpected backup status/);
 });
+
+test('reports each failed newest deploy once and ignores running or superseded ones', async () => {
+  const sent = [], runs = {Server: {id: 1, conclusion: 'failure'}, Client: {id: 2, conclusion: null}, Website: {id: 3, conclusion: 'success'}, 'Discord-Bot': {id: 4, conclusion: 'cancelled'}};
+  const config = {
+    rest: {post: async (_, {body}) => { sent.push(body.content); return {id: '1575964069192540253'}; }},
+    channelId: '1560433709088383026', guildId: 'guild', healthUrl: 'health', incidentUrl: 'incident', token: 'token',
+    statePath: join(mkdtempSync(join(tmpdir(), 'alerts-')), 'state.json'), log: () => {},
+    request: async (url, {headers}) => {
+      assert.deepEqual(headers, {}, 'the game link token never leaves for GitHub');
+      const run = runs[/Open-RotMG-([\w-]+)\/actions\/workflows\/deploy\.yml\/runs\?branch=main&per_page=1$/.exec(url)[1]];
+      return {ok: true, json: async () => ({workflow_runs: [{run_attempt: 1, head_sha: '0e50ebdeac04', html_url: `https://github.com/run/${run.id}`, ...run}]})};
+    },
+  };
+  await serverAlerts(config).checkDeploys();
+  assert.equal(sent.length, 1);
+  assert.match(sent[0], /latest Server deploy failed.*0e50ebde\n<https:\/\/github\.com\/run\/1>/);
+  await serverAlerts(config).checkDeploys();
+  assert.equal(sent.length, 1, 'not repeated after a bot restart');
+  runs.Server.id = 5;
+  await serverAlerts(config).checkDeploys();
+  assert.equal(sent.length, 2);
+});
