@@ -50,3 +50,26 @@ test('warns about slow Realms and low disk at most hourly, across bot restarts',
   await alerts.poll();
   assert.equal(sent.length, 4);
 });
+
+test('warns when a backup fails or is late, not while one runs or after a reboot', async () => {
+  const sent = [];
+  let time = 1797998400000, progress = 'ActiveState=inactive\nExecMainExitTimestamp=@1797995071';
+  const alerts = serverAlerts({
+    rest: {post: async (_, {body}) => { sent.push(body.content); return {id: '1575964069192540253'}; }},
+    channelId: '1560433709088383026', guildId: 'guild', healthUrl: 'health', incidentUrl: 'incident', token: 'token',
+    statePath: join(mkdtempSync(join(tmpdir(), 'alerts-')), 'state.json'), log: () => {}, now: () => time,
+    readBackups: async () => `ExecMainExitTimestamp=\nId=openrotmg-backup.service\nActiveState=activating\n\nId=openrotmg-progress-backup.service\n${progress}\n`,
+  });
+  await alerts.checkBackups();
+  assert.deepEqual(sent, []);
+  time = (1797995071 + 27 * 3600) * 1000;
+  await alerts.checkBackups();
+  assert.equal(sent.length, 1);
+  assert.match(sent[0], /player progress backup is late: it last finished 27 hours ago/);
+  time += 3600000;
+  progress = 'ActiveState=failed\nExecMainExitTimestamp=@1797995071';
+  await alerts.checkBackups();
+  assert.match(sent[1], /player progress backup failed and is out of retries/);
+  progress = 'LoadState=not-found';
+  await assert.rejects(alerts.checkBackups(), /Unexpected backup status/);
+});

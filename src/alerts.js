@@ -1,11 +1,15 @@
 import {readFileSync, writeFileSync, renameSync, statfsSync} from 'node:fs';
 import {createHash} from 'node:crypto';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
 import {Routes} from 'discord.js';
 
 const GiB = 1024 ** 3;
+const backups = {'openrotmg-backup.service': 'daily state', 'openrotmg-progress-backup.service': 'player progress'};
+const backupStatus = async () => (await promisify(execFile)('systemctl', ['show', ...Object.keys(backups), '--timestamp=unix', '-p', 'Id,ActiveState,ExecMainExitTimestamp'], {timeout: 10000})).stdout;
 const hostFreeBytes = () => { const disk = statfsSync('/'); return disk.bavail * disk.bsize; };
 
-export function serverAlerts({rest, channelId, guildId, healthUrl, incidentUrl, token, statePath, log, request = fetch, now = Date.now, freeBytes = hostFreeBytes}) {
+export function serverAlerts({rest, channelId, guildId, healthUrl, incidentUrl, token, statePath, log, request = fetch, now = Date.now, freeBytes = hostFreeBytes, readBackups = backupStatus}) {
   if (!/^\d{17,20}$/.test(channelId)) throw new Error('SERVER_ALERT_CHANNEL_ID must be a Discord text channel ID');
   let state;
   try { state = JSON.parse(readFileSync(statePath, 'utf8')); }
@@ -127,5 +131,16 @@ export function serverAlerts({rest, channelId, guildId, healthUrl, incidentUrl, 
       }
     } finally { busy = false; }
   }
-  return {start, poll};
+  // Age catches failed, hung and never-started backups alike; systemd retries a failure before giving up.
+  async function checkBackups() {
+    const units = (await readBackups()).trim().split('\n\n').map(unit => Object.fromEntries(unit.split('\n').map(line => line.split(/=(.*)/s))));
+    if (units.length !== Object.keys(backups).length || units.some(u => !backups[u.Id] || !u.ActiveState)) throw new Error(`Unexpected backup status: ${JSON.stringify(units)}`);
+    for (const {Id, ActiveState, ExecMainExitTimestamp} of units) {
+      // Blank while running and after a reboot.
+      const hours = ExecMainExitTimestamp ? (now() / 1000 - Number(ExecMainExitTimestamp.slice(1))) / 3600 : null;
+      if (ActiveState === 'failed') await warn(Id, `The ${backups[Id]} backup failed and is out of retries. See: journalctl -u ${Id}`);
+      else if (hours > 26) await warn(Id, `The ${backups[Id]} backup is late: it last finished ${Math.round(hours)} hours ago. See: journalctl -u ${Id}`);
+    }
+  }
+  return {start, poll, checkBackups};
 }

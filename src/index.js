@@ -124,8 +124,13 @@ async function monitorServer() {
   try { await alerts.poll(); }
   catch (err) { error('server_monitor_failed', err); }
 }
+async function monitorBackups() {
+  try { await alerts.checkBackups(); }
+  catch (err) { error('backup_check_failed', err); }
+}
+const backupTimer = alerts ? setInterval(monitorBackups, 600000) : null;
 const alertTimer = alerts ? setInterval(monitorServer, 10000) : null;
-if (alerts) void monitorServer();
+if (alerts) { void monitorServer(); void monitorBackups(); }
 else log('server_monitor_disabled', {reason: 'SERVER_ALERT_CHANNEL_ID is not set'});
 log('ready', {botId: client.user.id, guildId, reactionChannelIds: reactions.channelIds, reactionEmojiId: reactions.emojiId});
 async function monitorRealmLiches() {
@@ -177,7 +182,7 @@ const stopRealmTick = process.env.REALM_TICK_CHANNEL_ID ? watchRealmTickChannel(
 const heartbeat = setInterval(() => log('heartbeat', {guildId, gatewayStatus: client.ws.status}), 60000);
 function stop(signal) {
   stopRealmTick?.();
-  log('stopping', {signal}); clearInterval(deathTimer); clearInterval(heartbeat); clearInterval(hiscoreTimer); clearInterval(updateTimer); clearInterval(bugTimer); clearInterval(alertTimer); clearInterval(lichTimer); clearInterval(eventTimer); client.destroy(); store.close();
+  log('stopping', {signal}); clearInterval(deathTimer); clearInterval(heartbeat); clearInterval(hiscoreTimer); clearInterval(updateTimer); clearInterval(bugTimer); clearInterval(alertTimer); clearInterval(backupTimer); clearInterval(lichTimer); clearInterval(eventTimer); client.destroy(); store.close();
 }
 process.once('SIGTERM', () => stop('SIGTERM'));
 process.once('SIGINT', () => stop('SIGINT'));
