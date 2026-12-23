@@ -95,3 +95,27 @@ test('reports each failed newest deploy once and ignores running or superseded o
   await serverAlerts(config).checkDeploys();
   assert.equal(sent.length, 2);
 });
+
+test('warns when three games fail to load within an hour, counting each server process separately', async () => {
+  const sent = [];
+  let time = 1797900000000, tick = 0, process = 2, failures = 40;
+  const alerts = serverAlerts({
+    rest: {post: async (_, {body}) => { sent.push(body.content); return {id: '1575964069192540253'}; }},
+    channelId: '1560433709088383026', guildId: 'guild', healthUrl: 'health', incidentUrl: 'incident', token: 'token',
+    statePath: join(mkdtempSync(join(tmpdir(), 'alerts-')), 'state.json'), log: () => {}, now: () => time, freeBytes: () => 9e10,
+    request: async url => ({ok: true, json: async () => url === 'incident' ? {incident: null}
+      : {tick: ++tick, process, uptime_seconds: 3, paused: false, client_load_failures: failures}}),
+  });
+  await alerts.poll();
+  process = 3; failures = 2;
+  await alerts.poll();
+  time += 1800000; failures = 4;
+  await alerts.poll();
+  time += 1800001; failures = 6;
+  await alerts.poll();
+  assert.deepEqual(sent, [], 'two an hour is quiet, and a restart is not a rise');
+  failures = 7;
+  await alerts.poll();
+  assert.equal(sent.length, 1);
+  assert.match(sent[0], /3 games failed to load/);
+});

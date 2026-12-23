@@ -19,7 +19,7 @@ export function serverAlerts({rest, channelId, guildId, healthUrl, incidentUrl, 
   ))) throw new Error('Invalid persisted server alert state');
   state.warned ??= {};
   state.failedDeploys ??= {};
-  let busy = false, previous = null, unhealthySince = null, healthySamples = 0;
+  let loads = {}, busy = false, previous = null, unhealthySince = null, healthySamples = 0;
   function save() {
     writeFileSync(`${statePath}.new`, JSON.stringify(state), {mode: 0o600, flush: true});
     renameSync(`${statePath}.new`, statePath);
@@ -73,6 +73,14 @@ export function serverAlerts({rest, channelId, guildId, healthUrl, incidentUrl, 
       }
       const slowest = health?.busiest_realm_tick_mean_us;
       if (slowest > 50000) await warn('slow-realm', `A Realm is running slow: ${Math.round(slowest / 1000)} ms per tick over the last minute (limit 50 ms). Players online: ${health.players}. Revision: ${health.revision}`);
+      if (health) {
+        // The game server counts from zero after every restart.
+        if (loads.process !== health.process) loads = {process: health.process, samples: []};
+        loads.samples.push({time, total: health.client_load_failures});
+        while (time - loads.samples[0].time > 3600000) loads.samples.shift();
+        const failed = health.client_load_failures - loads.samples[0].total;
+        if (failed >= 3) await warn('client-load', `${failed} games failed to load in players' browsers in the last hour. See "client failed to load" in: journalctl -u openrotmg`);
+      }
       const free = freeBytes();
       if (free < 5 * GiB) await warn('low-disk', `Low disk: ${(free / GiB).toFixed(1)} GiB free. Website deploys stop below 2 GiB.`);
       let failure = null;
