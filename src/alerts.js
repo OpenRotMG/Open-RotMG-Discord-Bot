@@ -18,6 +18,7 @@ export function serverAlerts({rest, channelId, guildId, healthUrl, incidentUrl, 
     typeof state.open.id === 'string' && /^\d{17,20}$/.test(state.open.messageId) && ['since','lastNotice','reminders'].every(k => Number.isSafeInteger(state.open[k]) && state.open[k] >= 0)
   ))) throw new Error('Invalid persisted server alert state');
   state.warned ??= {};
+  state.failedDeploys ??= {};
   let busy = false, previous = null, unhealthySince = null, healthySamples = 0;
   function save() {
     writeFileSync(`${statePath}.new`, JSON.stringify(state), {mode: 0o600, flush: true});
@@ -37,8 +38,8 @@ export function serverAlerts({rest, channelId, guildId, healthUrl, incidentUrl, 
     state.warned[kind] = time;
     save();
   }
-  async function json(url, headers = {}) {
-    const response = await request(url, {headers, redirect: 'error', signal: AbortSignal.timeout(2000)});
+  async function json(url, headers = {}, timeout = 2000) {
+    const response = await request(url, {headers, redirect: 'error', signal: AbortSignal.timeout(timeout)});
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     return response.json();
   }
@@ -142,5 +143,15 @@ export function serverAlerts({rest, channelId, guildId, healthUrl, incidentUrl, 
       else if (hours > 26) await warn(Id, `The ${backups[Id]} backup is late: it last finished ${Math.round(hours)} hours ago. See: journalctl -u ${Id}`);
     }
   }
-  return {start, poll, checkBackups};
+  // A newer merge fails the older deploy on purpose, so only a repository's newest run counts.
+  async function checkDeploys() {
+    for (const repo of ['Server', 'Client', 'Website', 'Discord-Bot']) {
+      const {workflow_runs: [run]} = await json(`https://api.github.com/repos/OpenRotMG/Open-RotMG-${repo}/actions/workflows/deploy.yml/runs?branch=main&per_page=1`, {}, 10000);
+      if (!['failure', 'timed_out', 'startup_failure'].includes(run.conclusion) || state.failedDeploys[repo] === run.id) continue;
+      await send(`deploy-${run.id}-${run.run_attempt}`, `🟡 The latest ${repo} deploy failed; production may still be on the previous version. Commit: ${run.head_sha.slice(0, 8)}\n<${run.html_url}>`);
+      state.failedDeploys[repo] = run.id;
+      save();
+    }
+  }
+  return {start, poll, checkBackups, checkDeploys};
 }
