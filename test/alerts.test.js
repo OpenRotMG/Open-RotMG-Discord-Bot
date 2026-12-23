@@ -21,3 +21,32 @@ test('reports a failed shutdown worker instead of treating the incident feed as 
   assert.equal(sent.length, 1);
   assert.match(sent[0], /Critical shutdown worker failed/);
 });
+
+test('warns about slow Realms and low disk at most hourly, across bot restarts', async () => {
+  const sent = [];
+  const GiB = 1024 ** 3;
+  let time = 1797900000000, tick = 0, slowest = 50000, free = 5 * GiB;
+  const config = {
+    rest: {post: async (_, {body}) => { sent.push(body.content); return {id: '1575964069192540253'}; }},
+    channelId: '1560433709088383026', guildId: 'guild', healthUrl: 'health', incidentUrl: 'incident', token: 'token',
+    statePath: join(mkdtempSync(join(tmpdir(), 'alerts-')), 'state.json'),
+    log: () => {}, now: () => time, freeBytes: () => free,
+    request: async url => ({ok: true, json: async () => url === 'incident' ? {incident: null}
+      : {tick: ++tick, process: 2, uptime_seconds: 3, paused: false, players: 11, revision: 'abc', busiest_realm_tick_mean_us: slowest}}),
+  };
+  let alerts = serverAlerts(config);
+  await alerts.poll();
+  assert.deepEqual(sent, [], 'the limits themselves are healthy');
+  slowest = 136900; free = 1.7 * GiB;
+  await alerts.poll();
+  assert.equal(sent.length, 2);
+  assert.match(sent[0], /Realm is running slow: 137 ms per tick.*Players online: 11/);
+  assert.match(sent[1], /Low disk: 1\.7 GiB free/);
+  alerts = serverAlerts(config);
+  time += 3599999;
+  await alerts.poll();
+  assert.equal(sent.length, 2);
+  time += 1;
+  await alerts.poll();
+  assert.equal(sent.length, 4);
+});
