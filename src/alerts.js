@@ -1,8 +1,11 @@
-import {readFileSync, writeFileSync, renameSync} from 'node:fs';
+import {readFileSync, writeFileSync, renameSync, statfsSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {Routes} from 'discord.js';
 
-export function serverAlerts({rest, channelId, guildId, healthUrl, incidentUrl, token, statePath, log, request = fetch, now = Date.now}) {
+const GiB = 1024 ** 3;
+const hostFreeBytes = () => { const disk = statfsSync('/'); return disk.bavail * disk.bsize; };
+
+export function serverAlerts({rest, channelId, guildId, healthUrl, incidentUrl, token, statePath, log, request = fetch, now = Date.now, freeBytes = hostFreeBytes}) {
   if (!/^\d{17,20}$/.test(channelId)) throw new Error('SERVER_ALERT_CHANNEL_ID must be a Discord text channel ID');
   let state;
   try { state = JSON.parse(readFileSync(statePath, 'utf8')); }
@@ -10,6 +13,7 @@ export function serverAlerts({rest, channelId, guildId, healthUrl, incidentUrl, 
   if (state?.schema !== 1 || !(state.seen === null || /^\d+-\d+$/.test(state.seen)) || !(state.open === null || (
     typeof state.open.id === 'string' && /^\d{17,20}$/.test(state.open.messageId) && ['since','lastNotice','reminders'].every(k => Number.isSafeInteger(state.open[k]) && state.open[k] >= 0)
   ))) throw new Error('Invalid persisted server alert state');
+  state.warned ??= {};
   let busy = false, previous = null, unhealthySince = null, healthySamples = 0;
   function save() {
     writeFileSync(`${statePath}.new`, JSON.stringify(state), {mode: 0o600, flush: true});
@@ -20,6 +24,14 @@ export function serverAlerts({rest, channelId, guildId, healthUrl, incidentUrl, 
     const message = await rest.post(Routes.channelMessages(channelId), {body: {content, allowed_mentions: {parse: []}, nonce, enforce_nonce: true}});
     log('server_alert_sent', {channelId, messageId: message.id, key});
     return message.id;
+  }
+  // Slow Realms come and go within minutes, so each kind of warning posts at most hourly and has no recovery notice.
+  async function warn(kind, content) {
+    const time = now();
+    if (time - (state.warned[kind] ?? 0) < 3600000) return;
+    await send(`${kind}-${time}`, `🟡 ${content}`);
+    state.warned[kind] = time;
+    save();
   }
   async function json(url, headers = {}) {
     const response = await request(url, {headers, redirect: 'error', signal: AbortSignal.timeout(2000)});
@@ -54,6 +66,10 @@ export function serverAlerts({rest, channelId, guildId, healthUrl, incidentUrl, 
           if (time - previous.at >= 30000) problem = 'Simulation ticks stopped advancing';
         }
       }
+      const slowest = health?.busiest_realm_tick_mean_us;
+      if (slowest > 50000) await warn('slow-realm', `A Realm is running slow: ${Math.round(slowest / 1000)} ms per tick over the last minute (limit 50 ms). Players online: ${health.players}. Revision: ${health.revision}`);
+      const free = freeBytes();
+      if (free < 5 * GiB) await warn('low-disk', `Low disk: ${(free / GiB).toFixed(1)} GiB free. Website deploys stop below 2 GiB.`);
       let failure = null;
       try {
         if (incidentResult.status === 'rejected') throw new Error(`Critical incident feed unavailable (${incidentResult.reason.message})`);
