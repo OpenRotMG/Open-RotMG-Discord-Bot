@@ -41,6 +41,14 @@ function reporter(report) {
   if (typeof name !== 'string' || !name.trim() || name.length > 64 || /[\r\n]/.test(name)) throw new Error('Invalid bug reporter name');
   return text(name);
 }
+function location(report) {
+  const place = report.diagnostics.location;
+  // Absent in reports saved before the server recorded it; null without a connected character.
+  if (place == null) return [];
+  const {world, realm_layout: layout, x, y} = place;
+  if (typeof world !== 'string' || !(layout === null || typeof layout === 'string') || !Number.isFinite(x) || !Number.isFinite(y)) throw new Error('Invalid reported location');
+  return [`**Location:** ${text(world)}${layout === null ? '' : ` (${text(layout)})`} at ${x.toFixed(1)}, ${y.toFixed(1)}  `];
+}
 function diagnosticUrl(report, gameOrigin) {
   const path = `/api/bug-reports/${report.id}/diagnostics.json`;
   const canonical = gameOrigin + path;
@@ -65,6 +73,7 @@ export function bugIssue(report, gameOrigin) {
   return {title, labels: ['Player Report'], body: [
     `<!-- openrotmg-bug:${report.id} -->`, description, '',
     `**Reporter:** ${reporter(report)}  `,
+    ...location(report),
     `**Environment:** ${browser} on ${os}  `,
     `**Server commit:** ${revision == null ? 'not recorded in report' : '`' + revision + '`'}  `,
     `**Reported:** ${new Date(report.created_at_unix_ms).toISOString()}`, '',
