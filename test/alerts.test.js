@@ -5,9 +5,9 @@ import {join} from 'node:path';
 import test from 'node:test';
 import {serverAlerts} from '../src/alerts.js';
 
-test('reports a failed shutdown worker instead of treating the incident feed as malformed', async () => {
+test('reports a failed bot-population worker instead of treating the incident feed as malformed', async () => {
   const sent = [], logs = [];
-  const incident = {id: '44396-1795815247262', unix_ms: 1795815247262, process: 44396, revision: '096a695fa98a2d9d355e1fd7a19b4bf7f1f05d91', component: 'shutdown', failure: 'failed', location: null, context: {world: null, tick: null, npc: null}};
+  const incident = {id: '44396-1795815247262', unix_ms: 1795815247262, process: 44396, revision: '096a695fa98a2d9d355e1fd7a19b4bf7f1f05d91', component: 'bot-population', failure: 'failed', location: null, context: {world: null, tick: null, npc: null}};
   const responses = {health: {tick: 1, process: 2, uptime_seconds: 3, paused: false}, incident: {incident}};
   const alerts = serverAlerts({
     rest: {post: async (_, {body}) => { sent.push(body.content); return {id: '1575964069192540253'}; }},
@@ -19,7 +19,7 @@ test('reports a failed shutdown worker instead of treating the incident feed as 
   await alerts.poll();
   assert.deepEqual(logs.filter(([event]) => event === 'server_incident_read_failed'), []);
   assert.equal(sent.length, 1);
-  assert.match(sent[0], /Critical shutdown worker failed/);
+  assert.match(sent[0], /Critical bot-population worker failed/);
 });
 
 test('warns about slow Realms and low disk at most hourly, across bot restarts', async () => {
