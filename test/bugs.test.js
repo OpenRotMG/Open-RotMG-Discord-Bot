@@ -40,6 +40,14 @@ test('title uses first line, normalized whitespace and 100 Unicode characters wi
   assert.equal(Array.from(bugTitle('🐉'.repeat(101))).length, 100);
   assert.throws(() => bugTitle('  \n '));
 });
+test('issue shows where a connected reporter stood and omits it otherwise', () => {
+  const report = fixture(), at = location => bugIssue({...report, diagnostics: {...report.diagnostics, location}}, origin).body;
+  assert.ok(at({world: 'Realm', realm_layout: 'classic-world-12-reconstruction', x: 1099.25, y: 1351.5})
+    .includes('\n**Location:** Realm (classic-world-12-reconstruction) at 1099.3, 1351.5  \n**Environment:**'));
+  assert.ok(at({world: 'Nexus', realm_layout: null, x: 78.5, y: 72.5}).includes('**Location:** Nexus at 78.5, 72.5  \n'));
+  for (const missing of [null, undefined]) assert.ok(!at(missing).includes('Location'));
+  assert.throws(() => at({world: 'Realm', realm_layout: null, x: null, y: 1}), /Invalid reported location/);
+});
 test('issue identifies the reporter without private account or telemetry data', () => {
   const report = fixture(), issue = bugIssue(report, origin);
   assert.equal(issue.title, 'Enemies freeze, then catch up');
